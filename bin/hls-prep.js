@@ -326,11 +326,11 @@ function classifyAudioFiles(m4aFiles) {
       throw new Error(`Audio file name must start with ${types}: ${file}`)
     }
     const langCode = variant.slice(group.type.length + 1) || DEFAULT_LANGUAGE
-    const { language, region, displayName } = parseLanguageCode(langCode)
+    const { language, languageTag, displayName } = parseLanguageCode(langCode)
     return {
       variant,
       group: group.type,
-      languageTag: region ? `${language}-${region.toUpperCase()}` : language,
+      languageTag,
       isDefaultLanguage: language === DEFAULT_LANGUAGE,
       displayName,
     }
@@ -407,6 +407,7 @@ function parseLanguageCode(langCode) {
   return {
     language,
     region,
+    languageTag: region ? `${language}-${region.toUpperCase()}` : language,
     displayName,
   }
 }
@@ -483,7 +484,7 @@ function generateSubtitleMediaEntry(subtitleTrack) {
     TRACK_GROUPS.SUBTITLES,
     subtitleTrack.displayName,
     {
-      language: subtitleTrack.language,
+      language: subtitleTrack.languageTag,
       autoselect: 'YES',
       defaultTrack: subtitleTrack.language === 'en' ? 'YES' : 'NO',
       forced: 'NO',
