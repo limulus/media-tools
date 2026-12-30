@@ -14,9 +14,13 @@ const SEGMENT_LENGTH = {
 }
 
 const AUDIO_GROUPS = [
-  { type: 'aac-lc-128', language: 'en', name: 'English', codec: 'mp4a.40.2' },
-  { type: 'aac-he-64', language: 'en', name: 'English', codec: 'mp4a.40.5' },
+  { type: 'aac-lc-128', codec: 'mp4a.40.2' },
+  { type: 'aac-he-64', codec: 'mp4a.40.5' },
 ]
+
+// The language of an audio file with no language in its name, and the one that plays when
+// the viewer's language is not available.
+const DEFAULT_LANGUAGE = 'en'
 
 const VTT_PREFIXES = {
   SUBTITLES: 'subs-',
@@ -125,6 +129,7 @@ async function discoverAssets(dir) {
 
   // Classify subtitle files and validate naming
   const { subtitleTracks } = classifyVttFiles(subtitleFiles)
+  const audioTracks = classifyAudioFiles(m4aFiles)
 
   return {
     m4aFiles,
@@ -132,6 +137,7 @@ async function discoverAssets(dir) {
     subtitleFiles,
     metadataFiles,
     subtitleTracks,
+    audioTracks,
   }
 }
 
@@ -175,7 +181,7 @@ async function generateManifest(assets, variants, streamDir) {
   const playlist = await readFile(join(streamDir, 'index.m3u8'), 'utf8')
   let lines = playlist.split('\n')
 
-  lines = addAudioGroups(lines)
+  lines = addAudioTracks(lines, assets)
   lines = addSubtitleTracks(lines, assets)
   lines = addSessionDataEntries(lines, assets)
   lines = updateStreamEntries(lines, assets)
@@ -201,17 +207,10 @@ async function createBasePlaylist(variants, streamDir) {
   )
 }
 
-function addAudioGroups(lines) {
+function addAudioTracks(lines, assets) {
   const modifiedLines = [...lines]
-
-  for (const group of AUDIO_GROUPS) {
-    modifiedLines.splice(
-      findStreamEntryIndex(modifiedLines),
-      0,
-      generateAudioMediaEntry(group)
-    )
-  }
-
+  const audioMediaEntries = assets.audioTracks.map(generateAudioMediaEntry)
+  modifiedLines.splice(findStreamEntryIndex(modifiedLines), 0, ...audioMediaEntries)
   return modifiedLines
 }
 
@@ -311,6 +310,56 @@ function determineScore(variant) {
   return `${codecRank}.${resolutionRank}`
 }
 
+/**
+ * Reads the group and language of each audio file from its name: `aac-lc-128-es-mx.m4a`, or
+ * `aac-lc-128.m4a` for a video in one language. Every group must have the same languages, so
+ * that a player keeps the language when it changes quality.
+ */
+function classifyAudioFiles(m4aFiles) {
+  const audioTracks = m4aFiles.map((file) => {
+    const variant = file.slice(0, FILE_EXTENSIONS.M4A.length * -1)
+    const group = AUDIO_GROUPS.find(
+      ({ type }) => variant === type || variant.startsWith(`${type}-`)
+    )
+    if (!group) {
+      const types = AUDIO_GROUPS.map(({ type }) => type).join(' or ')
+      throw new Error(`Audio file name must start with ${types}: ${file}`)
+    }
+    const langCode = variant.slice(group.type.length + 1) || DEFAULT_LANGUAGE
+    const { language, region, displayName } = parseLanguageCode(langCode)
+    return {
+      variant,
+      group: group.type,
+      languageTag: region ? `${language}-${region.toUpperCase()}` : language,
+      isDefaultLanguage: language === DEFAULT_LANGUAGE,
+      displayName,
+    }
+  })
+
+  const languageTags = [...new Set(audioTracks.map(({ languageTag }) => languageTag))]
+  for (const { type } of AUDIO_GROUPS) {
+    for (const languageTag of languageTags) {
+      const matches = audioTracks.filter(
+        (track) => track.group === type && track.languageTag === languageTag
+      )
+      if (matches.length !== 1) {
+        throw new Error(
+          `Expected one ${type} file for ${languageTag}, found ${matches.length}`
+        )
+      }
+    }
+  }
+
+  // The default language first, since a player with no better match takes the first. A
+  // playlist may name only one default per group.
+  audioTracks.sort((a, b) => b.isDefaultLanguage - a.isDefaultLanguage)
+  const defaultLanguageTag = languageTags.length > 1 && audioTracks[0].languageTag
+  return audioTracks.map((track) => ({
+    ...track,
+    isDefault: track.languageTag === defaultLanguageTag,
+  }))
+}
+
 function classifyVttFiles(vttFiles) {
   const subtitleTracks = []
 
@@ -346,7 +395,7 @@ function parseLanguageCode(langCode) {
 
   // Add region if specified
   if (region) {
-    const regionName = countries.getName(region.toUpperCase(), 'en')
+    const regionName = countries.getName(region.toUpperCase(), 'en', { select: 'alias' })
     if (regionName) {
       displayName = `${displayName} (${regionName})`
     } else {
@@ -398,7 +447,7 @@ function generateMediaEntry(type, groupId, name, options = {}) {
     language = '',
     autoselect = 'NO',
     defaultTrack = 'NO',
-    forced = 'NO',
+    forced,
     characteristics = '',
     uri,
   } = options
@@ -418,11 +467,13 @@ function generateMediaEntry(type, groupId, name, options = {}) {
   return `#EXT-X-MEDIA:${parts.join(',')}`
 }
 
-function generateAudioMediaEntry(audioGroup) {
-  return generateMediaEntry('AUDIO', audioGroup.type, audioGroup.name, {
-    language: audioGroup.language,
+function generateAudioMediaEntry(track) {
+  return generateMediaEntry('AUDIO', track.group, track.displayName, {
+    language: track.languageTag,
     autoselect: 'YES',
-    uri: `${audioGroup.type}/index.m3u8`,
+    defaultTrack: track.isDefault ? 'YES' : 'NO',
+    forced: undefined,
+    uri: `${track.variant}/index.m3u8`,
   })
 }
 
