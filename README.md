@@ -57,9 +57,30 @@ it for being served via HLS:
 3. Create subtitle files with `subs-` prefix in that directory (e.g., `subs-en-us.vtt`, `subs-es.vtt`).
    (Check out the `bin/itt-to-webvtt.js` script if creating captions in FCP.)
 4. Optional: Add WebVTT metadata tracks with a `meta-` prefix (e.g., `meta-location.vtt`).
-5. Run `./bin/hls-prep.js DIR` to create HLS manifest M3U8 files and segments.
-6. A new directory will be created inside that directory with a ULID. Upload this directory
+5. Optional: For audio in more than one language, replace the audio files with one pair per
+   language (see [Audio Languages](#audio-languages)).
+6. Run `./bin/hls-prep.js DIR` to create HLS manifest M3U8 files and segments.
+7. A new directory will be created inside that directory with a ULID. Upload this directory
    to vod.limulus.net.
+
+### Audio Languages
+
+A video with one audio language needs no language in its audio file names: `aac-lc-128.m4a`
+and `aac-he-64.m4a` are published as English. For a video in several languages, add the
+language to each name, and include both files for every language:
+
+- `aac-lc-128-en-us.m4a` and `aac-he-64-en-us.m4a` - English (United States)
+- `aac-lc-128-es-mx.m4a` and `aac-he-64-es-mx.m4a` - Spanish (Mexico)
+
+Each language’s mix must be exactly as long as the video. To encode the pair from a mix:
+
+```bash
+afconvert -f m4af -d aac -b 128000 mix-es-mx.m4a DIR/aac-lc-128-es-mx.m4a
+afconvert -f m4af -d aach -b 64000 mix-es-mx.m4a DIR/aac-he-64-es-mx.m4a
+```
+
+Players choose the viewer’s language when the video has it. Otherwise they play English, or
+the first language if there is no English.
 
 ### Subtitle Track Naming
 
@@ -88,7 +109,10 @@ entry is the relative path to the WebVTT file.
 my-video/
 ├── avc-1080p.mov           # Video files (multiple resolutions)
 ├── hevc-2160p.mov
-├── aac-lc-128.m4a          # Audio file
+├── aac-lc-128-en-us.m4a    # Audio files (two per language)
+├── aac-he-64-en-us.m4a
+├── aac-lc-128-es-mx.m4a
+├── aac-he-64-es-mx.m4a
 ├── poster.jpeg             # Video poster image
 ├── subs-en-us.vtt          # English subtitle track
 ├── subs-es.vtt             # Spanish subtitle track
