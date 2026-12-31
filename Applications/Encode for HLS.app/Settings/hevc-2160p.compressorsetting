@@ -51,7 +51,7 @@
             <family-codec-configured>no</family-codec-configured>
             <spatial pixelDepth="24" minQuality="768" quality="768"/>
             <temporal keyFrameInterval="0" minQuality="768" quality="768" partial-sync="0"/>
-            <icm2-options max-passes="0" allow-frame-reoder="yes"/>
+            <icm2-options max-passes="0" allow-frame-reoder="no"/>
             <data-rate>2375000</data-rate>
             <data-rate-limit-percentage>0</data-rate-limit-percentage>
             <data-rate-limit-duration>0</data-rate-limit-duration>
